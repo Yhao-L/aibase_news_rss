@@ -54,6 +54,28 @@ test('RSS failure does not become an empty-news notification',async()=>{
   const {service}=fixture({fetcher:async()=>new Response('unavailable',{status:503})});
   await assert.rejects(service.send(),/新闻源/);assert.equal(await service.storage.get('delivery'),undefined);
 });
+test('yesterday RSS cannot become an empty digest or trigger a webhook',async()=>{
+ const {service,calls}=fixture();const original=service.fetcher;
+ const oldFeed=feed.replace(new Date(now).toUTCString(),new Date(now-86400000).toUTCString()).replace(new Date(now-1000).toUTCString(),new Date(now-86401000).toUTCString());
+ service.fetcher=async(url,options)=>url===env.RSS_URL?new Response(oldFeed):original(url,options);
+ // A preceding ordinary chat feed read must not bypass the stricter daily check.
+ assert.equal((await service.feed()).articles.length,0);
+ await assert.rejects(service.send(),/当日 RSS/);
+ assert.equal(calls.filter(c=>c.url.includes('deepseek')||c.url===env.FEISHU_WEBHOOK).length,0);
+ assert.equal(await service.storage.get('digest'),undefined);
+ assert.equal(await service.storage.get('delivery'),undefined);
+ assert.equal((await service.storage.get('digestGeneration')).status,'failed');
+});
+test('an old-source cached digest is rebuilt after recovery without clearing delivery history',async()=>{
+ const {service,calls}=fixture();
+ await service.storage.put('digest',{date:'2026-11-05',markdown:EMPTY_DIGEST,sourceBuiltAt:new Date(now-86400000).toISOString()});
+ const delivery={date:'2026-11-05',status:'sent',attemptedAt:new Date(now-1000).toISOString()};
+ await service.storage.put('delivery',delivery);
+ const digest=await service.digest();assert.equal(digest.selectedCount,1);assert.notEqual(digest.markdown,EMPTY_DIGEST);
+ assert.deepEqual(await service.storage.get('delivery'),delivery);
+ assert.deepEqual(await service.send(),delivery);
+ assert.equal(calls.filter(c=>c.url===env.FEISHU_WEBHOOK).length,0);
+});
 test('provider truncation and error responses are rejected',async()=>{
   await assert.rejects(complete(env,[],async()=>Response.json({choices:[{finish_reason:'length',message:{content:'partial'}}]})),/未完整/);
   await assert.rejects(complete(env,[],async()=>new Response('',{status:401})),/401/);

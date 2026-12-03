@@ -7,10 +7,13 @@ const xml=s=>String(s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'
 const decode=s=>s.replace(/&#(x[\da-f]+|\d+);/gi,(_,n)=>String.fromCodePoint(n[0].toLowerCase()==='x'?parseInt(n.slice(1),16):Number(n))).replace(/&(nbsp|quot|apos|lt|gt|amp);/g,(_,n)=>({nbsp:' ',quot:'"',apos:"'",lt:'<',gt:'>',amp:'&'}[n]));
 
 export function publicationTime(html) {
-  const m=html.match(/发布时间\s*(?:[:：]|<[^>]+>|\s)*(\d{4})年(\d{1,2})月(\d{1,2})[号日]\s*(\d{1,2}):(\d{2})/);
+  const text=decode(html.replace(/<[^>]*>/g,' '));
+  const m=text.match(/发布时间\s*[:：]?\s*(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})(?:[号日])?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
   if(!m)throw new ServiceError('采集文章缺少发布时间');
-  const [,y,mo,d,h,mi]=m.map(Number);
-  return Date.UTC(y,mo-1,d,h-8,mi);
+  const [,y,mo,d,h,mi]=m.map(Number),sec=Number(m[6]||0);
+  const wallTime=Date.UTC(y,mo-1,d,h,mi,sec),check=new Date(wallTime);
+  if(check.getUTCFullYear()!==y || check.getUTCMonth()!==mo-1 || check.getUTCDate()!==d || check.getUTCHours()!==h || check.getUTCMinutes()!==mi || check.getUTCSeconds()!==sec)throw new ServiceError('文章发布时间无效');
+  return wallTime-8*3600000;
 }
 export function latestId(html) {
   const ids=[...html.matchAll(/href=["'](?:https:\/\/news\.aibase\.com)?\/(?:zh\/)?news\/(\+?\d+)["']/g)].map(m=>Number(m[1]));
@@ -18,15 +21,18 @@ export function latestId(html) {
   return Math.max(...ids);
 }
 export async function parseArticle(html,id,Rewriter=HTMLRewriter) {
-  let title='',content='';
-  const rewritten=new Rewriter()
-    .on('h1',{text(t){title+=t.text;}})
-    .on('.articleContent',{text(t){content+=t.text;}})
-    .on('.articleContent p, .articleContent li, .articleContent h2, .articleContent h3',{element(e){content+='\n\n';}})
-    .on('.articleContent br',{element(){content+='\n';}})
-    .transform(new Response(html));
+  let title='';
+  const contentBySelector={'.v2-article-content':'','.articleContent':''};
+  const rewriter=new Rewriter().on('h1',{text(t){title+=t.text;}});
+  for(const selector of Object.keys(contentBySelector)) {
+    rewriter.on(selector,{text(t){contentBySelector[selector]+=t.text;}})
+      .on(['p','li','h2','h3'].map(tag=>`${selector} ${tag}`).join(', '),{element(){contentBySelector[selector]+='\n\n';}})
+      .on(`${selector} br`,{element(){contentBySelector[selector]+='\n';}});
+  }
+  const rewritten=rewriter.transform(new Response(html));
   await rewritten.arrayBuffer();
-  title=decode(title).trim();content=decode(content).trim();
+  // Prefer v2, never concatenate both selectors (they can match the same container).
+  title=decode(title).trim();const content=decode(contentBySelector['.v2-article-content'].trim() || contentBySelector['.articleContent']).trim();
   if(!title || !content)throw new ServiceError(`文章 ${id} 正文解析失败`);
   const article={title,content,link:`${SOURCE}/zh/news/${id}`,published:publicationTime(html)};
   if(new TextEncoder().encode(JSON.stringify(article)).length>120000)throw new ServiceError(`文章 ${id} 正文超出存储限制`);
@@ -42,12 +48,17 @@ export class FeedCollector {
   }
   async fetch(request) {
     try {
-      const path=new URL(request.url).pathname;
+      const url=new URL(request.url),path=url.pathname;
       if(path==='/collect' && request.method==='POST')return Response.json(await this.start(),{status:202});
       if(path==='/status')return Response.json({collection:await this.storage.get('job')||null,published:await this.storage.get('published')||null});
       if(path==='/feed') {
         const saved=await this.storage.get('published');
         if(!saved)throw new ServiceError('RSS 尚未完成首次采集',503);
+        const requireDate=url.searchParams.get('require_date');
+        if(requireDate) {
+          const job=await this.storage.get('job');
+          if(dateKey(Date.parse(saved.builtAt))!==requireDate || job?.date!==requireDate || job.status!=='succeeded' || job.runId!==saved.runId)throw new ServiceError('当日 RSS 尚未成功采集，暂停生成日报',503);
+        }
         const entries=await this.storage.list({prefix:`article:${saved.runId}:`});
         return new Response(buildFeed([...entries.values()].sort((a,b)=>b.published-a.published),saved.builtAt),{headers:{'Content-Type':'application/rss+xml; charset=utf-8','Cache-Control':'no-store'}});
       }

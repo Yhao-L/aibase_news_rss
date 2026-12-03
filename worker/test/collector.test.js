@@ -25,6 +25,10 @@ test('Chinese publication date is interpreted as Beijing time; malformed pages f
  assert.equal(latestId('<a href="/zh/news/99"></a><a href="https://news.aibase.com/zh/news/100"></a>'),100);
  assert.throws(()=>latestId('captcha'),/未发现/);
 });
+test('v2 publication date includes seconds and rejects calendar rollover',()=>{
+ assert.equal(publicationTime('<span>发布时间： <time datetime="2026-12-03">2026-12-03 11:25:15</time></span>'),Date.parse('2026-12-03T03:25:15Z'));
+ for(const date of ['2026-02-30 11:25:15','2026-12-03 25:25:15','2026-12-03 11:60:15'])assert.throws(()=>publicationTime(`发布时间：${date}`),/无效/);
+});
 test('RSS escapes XML and round trips complete content without truncation',()=>{
  const a=article(1);const parsed=parseFeed(buildFeed([a],new Date(now).toISOString()),now);
  assert.equal(parsed.articles[0].content,a.content);assert.equal(parsed.articles[0].title,a.title);
@@ -58,6 +62,25 @@ test('missing article bodies fail and never publish an empty successful feed',as
 test('readFeed uses internal Cloudflare binding without GitHub requests',async()=>{
  const env={FEEDS:{idFromName:n=>n,get:()=>({fetch:async()=>new Response(buildFeed([article(1)],now))})}};
  const feed=await readFeed(env,()=>{throw new Error('must not fetch GitHub');},now);assert.equal(feed.articles.length,1);
+});
+test('daily feed requires current successful collection, public RSS keeps old snapshot',async()=>{
+ const c=setup();await c.start();await finish(c);
+ const env={FEEDS:{idFromName:n=>n,get:()=>({fetch:url=>c.fetch(new Request(url))})}};
+ assert.equal((await readFeed(env,undefined,now,{requireCurrentDay:true})).articles.length,2);
+ const tomorrow=now+86400000;
+ await assert.rejects(readFeed(env,undefined,tomorrow,{requireCurrentDay:true}),/当日 RSS/);
+ assert.equal((await c.fetch(new Request('https://internal/feed'))).status,200);
+ // A later failed or pending refresh must not pass off the earlier snapshot as this run.
+ c.fetcher=async()=>new Response('blocked',{status:403});await c.start();
+ await assert.rejects(readFeed(env,undefined,now,{requireCurrentDay:true}),/当日 RSS/);
+ await finish(c);
+ await assert.rejects(readFeed(env,undefined,now,{requireCurrentDay:true}),/当日 RSS/);
+ assert.equal((await c.fetch(new Request('https://internal/feed'))).status,200);
+});
+test('successfully collected empty current feed is a legitimate no-news day',async()=>{
+ const c=setup({parser:async(html,id)=>article(id,now-90000000)});await c.start();await finish(c);
+ const env={FEEDS:{idFromName:n=>n,get:()=>({fetch:url=>c.fetch(new Request(url))})}};
+ assert.equal((await readFeed(env,undefined,now,{requireCurrentDay:true})).articles.length,0);
 });
 test('public RSS cannot start collection; collector management requires admin token',async()=>{
  const c=setup();const env={ADMIN_TOKEN:'test',FEEDS:{idFromName:n=>n,get:()=>({fetch:(url,opt)=>c.fetch(new Request(url,opt))})}};

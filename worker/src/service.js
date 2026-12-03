@@ -5,8 +5,10 @@ export class NewsService {
   constructor(storage,env,template,fetcher=fetch,clock=Date.now) {
     Object.assign(this,{storage,env,template,fetcher,clock});
   }
-  async feed() {
+  async feed(requireCurrentDay=false) {
     const now=this.clock();
+    // Daily generation must recheck collection success, never reuse the chat feed cache.
+    if(requireCurrentDay)return readFeed(this.env,this.fetcher,now,{requireCurrentDay:true});
     if(!this.feedCache || now-this.feedCache.at>300000) this.feedCache={data:await readFeed(this.env,this.fetcher,now),at:now};
     return this.feedCache.data;
   }
@@ -18,10 +20,12 @@ export class NewsService {
   async makeDigest() {
     const now=this.clock(), date=dateKey(now);
     const saved=await this.storage.get('digest');
-    if(saved?.date===date)return saved;
-    const feed=await this.feed();
+    const savedSourceTime=Date.parse(saved?.sourceBuiltAt);
+    if(saved?.date===date && Number.isFinite(savedSourceTime) && dateKey(savedSourceTime)===date)return saved;
     let generated={markdown:EMPTY_DIGEST,diagnostics:{format:'json-v1',inputCount:0,selectedIds:[],skipped:[],filtered:[],warnings:[],missingIds:[]}};
+    let feed;
     try {
+      feed=await this.feed(true);
       if(feed.articles.length)generated=await generateDigest(this.env,this.template,feed.articles,now,this.fetcher);
     } catch(error) {
       await this.storage.put('digestGeneration',{at:new Date(this.clock()).toISOString(),status:'failed',message:error.message,diagnostics:error.diagnostics||null,rawOutput:error.rawOutput||null});

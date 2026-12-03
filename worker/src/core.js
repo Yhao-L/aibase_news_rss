@@ -32,12 +32,17 @@ export function parseFeed(xml, now = Date.now()) {
   return {articles, builtAt: new Date(built).toISOString()};
 }
 
-export async function readFeed(env, fetcher = fetch, now = Date.now()) {
+export async function readFeed(env, fetcher = fetch, now = Date.now(), {requireCurrentDay=false} = {}) {
+  const parse=xml=>{
+    const feed=parseFeed(xml,now);
+    if(requireCurrentDay && dateKey(Date.parse(feed.builtAt))!==dateKey(now))throw new ServiceError('当日 RSS 尚未成功采集，暂停生成日报',503);
+    return feed;
+  };
   // Read the collector directly; production no longer fetches RSS from GitHub Pages.
   if(env.FEEDS && env.RSS_SOURCE!=='legacy') {
-    const response=await env.FEEDS.get(env.FEEDS.idFromName('aibase')).fetch('https://internal/feed');
-    if(!response.ok)throw new ServiceError('Cloudflare RSS 尚未就绪，请检查采集状态');
-    return parseFeed(await response.text(),now);
+    const response=await env.FEEDS.get(env.FEEDS.idFromName('aibase')).fetch(`https://internal/feed${requireCurrentDay?`?require_date=${dateKey(now)}`:''}`);
+    if(!response.ok)throw new ServiceError(requireCurrentDay?'当日 RSS 尚未成功采集，暂停生成日报':'Cloudflare RSS 尚未就绪，请检查采集状态',503);
+    return parse(await response.text());
   }
   for (let attempt=0; attempt<2; attempt++) {
     let response;
@@ -47,7 +52,7 @@ export async function readFeed(env, fetcher = fetch, now = Date.now()) {
       if(attempt===0 && (response.status>=500 || response.status===429))continue;
       throw new ServiceError('新闻源暂时不可用');
     }
-    return parseFeed(await response.text(), now);
+    return parse(await response.text());
   }
 }
 
