@@ -11,6 +11,14 @@ const escapeText = value => value.replace(/&/g,'&amp;').replace(/</g,'&lt;').rep
 function failure(message,diagnostics) {
   const error=new Error(message);error.name='DigestError';error.status=502;error.diagnostics=diagnostics;return error;
 }
+const normalizeEventPart=value=>typeof value==='string'?value.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim():'';
+const entityAliases=new Map([['阿里巴巴','alibaba'],['阿里','alibaba'],['谷歌','google'],['字节跳动','bytedance'],['字节','bytedance'],['微软','microsoft'],['深度求索','deepseek']]);
+export function eventKey(event){
+  if(!event || !['release','update','research','application','report','analysis'].includes(event.action))return '';
+  const entity=normalizeEventPart(event.entity),subject=normalizeEventPart(event.subject);
+  if(!entity || !subject || entity.length>150 || subject.length>300 || /^(ai|大模型|模型|ai研究|研究|产品|unknown|未知)$/.test(subject))return '';
+  return JSON.stringify([entityAliases.get(entity)||entity,subject,event.action]);
+}
 export function assembleDigest(raw,articles) {
   const diagnostics={format:'json-v1',inputCount:articles.length,returnedCount:0,selectedIds:[],skipped:[],filtered:[],warnings:[],missingIds:[],parseErrors:[]};
   let data;
@@ -53,17 +61,20 @@ export function assembleDigest(raw,articles) {
     // Length preference is soft; a generous upper bound protects the card payload.
     if(length>600 || [...article.title].length>300)return skip('条目过长，无法安全装入卡片');
     if(length<80 || length>120)diagnostics.warnings.push({id,reason:'摘要偏离建议的 80–120 字符',length});
-    const eventId=typeof item.event_id==='string'?item.event_id.trim().normalize('NFKC').toLowerCase():'';
-    if(!eventId)diagnostics.warnings.push({id,reason:'缺少事件分组，只按新闻 ID 去重'});
+    const eventId=eventKey(item.event)||(typeof item.event_id==='string'?item.event_id.trim().normalize('NFKC').toLowerCase():'');
+    if(!eventId)diagnostics.warnings.push({id,reason:'缺少明确事件字段，只按原文链接和相同正文去重'});
     decisions.add(id);
     candidates.push({id,eventId,score,summary,article});
   });
   diagnostics.missingIds=[...sources.keys()].filter(id=>!decisions.has(id));
-  candidates.sort((a,b)=>b.score-a.score || a.id.localeCompare(b.id));
-  const events=new Set(),high=[],brief=[];
+  candidates.sort((a,b)=>b.score-a.score || (b.article.published||0)-(a.article.published||0) || a.id.localeCompare(b.id));
+  const events=new Set(),bodies=new Set(),links=new Set(),high=[],brief=[];
   const render=items=>items.map(({article,summary,score})=>`**[${escapeText(plain(article.title))}](${canonicalArticleLink(article.link)})**${article.sourceName?`\n来源：${escapeText(plain(article.sourceName))}${publicationLabel(article)?`｜发布于 ${publicationLabel(article)}`:''}`:''}\n摘要：${escapeText(summary)}\n【推荐指数：${score.toFixed(1)}⭐】\n\n---`).join('\n\n');
   const renderDigest=()=>`## **每日AI资讯**\n\n---\n\n#### **高优关注**\n\n${high.length?render(high):'今日无高优关注新闻\n\n---'}\n\n#### **要闻速览**\n\n${brief.length?render(brief):'今日无要闻速览\n\n---'}`;
   for(const item of candidates) {
+    const body=typeof item.article.content==='string'?item.article.content.normalize('NFKC').replace(/\s+/gu,' ').trim():'';
+    const link=canonicalArticleLink(item.article.link);
+    if(links.has(link) || (body && bodies.has(body))){diagnostics.filtered.push({id:item.id,reason:'重复原文'});continue;}
     if(item.eventId && events.has(item.eventId)){diagnostics.filtered.push({id:item.id,reason:'重复事件'});continue;}
     const group=item.score>=9.5?high:brief, limit=item.score>=9.5?3:6;
     if(group.length>=limit){diagnostics.filtered.push({id:item.id,reason:'超过分组条数上限'});continue;}
@@ -71,6 +82,7 @@ export function assembleDigest(raw,articles) {
     const cardBytes=new TextEncoder().encode(JSON.stringify({msg_type:'interactive',card:buildCard(renderDigest())})).length;
     if(cardBytes>MAX_CARD_BYTES){group.pop();diagnostics.skipped.push({id:item.id,reason:'加入后卡片超过大小限制'});continue;}
     if(item.eventId)events.add(item.eventId);
+    links.add(link);if(body)bodies.add(body);
   }
   diagnostics.selectedIds=[...high,...brief].map(item=>item.id);
   if(!diagnostics.selectedIds.length && (diagnostics.skipped.length || diagnostics.missingIds.length)) {

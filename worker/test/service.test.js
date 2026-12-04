@@ -21,7 +21,7 @@ function fixture(overrides={}) {
   const fetcher=async(url,options)=>{
     calls.push({url,options});
     if(url===env.RSS_URL)return new Response(feed);
-    if(url.includes('deepseek'))return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.parse(options.body).response_format ? JSON.stringify({items:[{id:'1',eligible:true,score:9.8,summary:'研究团队发布新模型，改善推理效率。',event_id:'模型更新'}]}) : markdown}}]});
+    if(url.includes('deepseek'))return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.parse(options.body).response_format ? JSON.stringify({items:[{id:'1',eligible:true,score:9.8,ratings:{novelty:4,impact:3,evidence:2,utility:1},summary:'研究团队发布新模型，改善推理效率。',event_id:'模型更新'}]}) : markdown}}]});
     return Response.json({code:0});
   };
   return {calls,service:new NewsService(new Storage(),env,readFileSync(new URL('../src/digest-prompt.txt',import.meta.url),'utf8'),overrides.fetcher||fetcher,()=>now)};
@@ -110,46 +110,48 @@ test('public routes protect admin, enforce CORS, and bound request body',async()
   assert.equal(preflight.status,204);assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),'https://yhao-l.github.io');
 });
 
-test('invalid entries are skipped without regenerating the entire digest',async()=>{
+test('invalid single decision retries only that article',async()=>{
  let count=0;
  const fetcher=async(url,options)=>{
-   count++;const body=JSON.parse(options.body);
-   assert.deepEqual(body.response_format,{type:'json_object'});
-   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({items:[{id:'wrong',eligible:true,score:9.9,summary:'未知来源'},{id:'1',eligible:true,score:9.8,summary:'可用新闻'}]})}}]});
+   count++;assert.deepEqual(JSON.parse(options.body).response_format,{type:'json_object'});
+   const item=count===1?{id:'wrong',eligible:false}:{id:'1',eligible:true,ratings:{novelty:4,impact:3,evidence:2,utility:1},summary:'可用新闻'};
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({items:[item]})}}]});
  };
- const generated=await generateDigest(env,'JSON rules',[{title:'模型更新',link,content:text,published:now}],now,fetcher);
- assert.ok(generated.markdown.includes('可用新闻'));assert.ok(!generated.markdown.includes('未知来源'));
- assert.equal(generated.diagnostics.skipped.length,1);assert.equal(count,1);
+ const generated=await generateDigest(env,'JSON rules',[{title:'模型更新',link,content:text,published:now}],now,fetcher,{sleep:async()=>{}});
+ assert.ok(generated.markdown.includes('可用新闻'));assert.equal(generated.diagnostics.retries,1);assert.equal(count,2);
 });
-test('partial valid digest is sent and diagnostics stay out of public result',async()=>{
- const {service,calls}=fixture();const original=service.fetcher;
+test('private per-article diagnostics stay out of public digest',async()=>{
+ const {service}=fixture();await service.send();const digest=await service.digest();
+ assert.equal(digest.selectedCount,1);assert.equal(digest.rawOutput,undefined);assert.equal(digest.diagnostics,undefined);
+ const generation=await service.storage.get('digestGeneration');assert.equal(generation.status,'assembled');assert.ok(generation.rawOutput);
+ assert.equal(generation.diagnostics.items[0].status,'evaluated');
+});
+test('partial digest can send; later repair only retries failed articles without sending twice',async()=>{
+ const {service}=fixture();let repaired=false,webhooks=0;const calls=new Map();
+ const articles=[1,2].map(id=>({title:`模型${id}`,link:`https://news.aibase.com/zh/news/${id}`,content:`全文${id}`,published:now-1000}));
+ service.feed=async()=>({articles,builtAt:new Date(now).toISOString()});
  service.fetcher=async(url,options)=>{
-  const response=await original(url,options);
-  if(!url.includes('deepseek'))return response;
-  const body=await response.json();const parsed=JSON.parse(body.choices[0].message.content);
-  parsed.items.push({id:'invented',eligible:true,score:12,summary:null});
-  body.choices[0].message.content=JSON.stringify(parsed);return Response.json(body);
+  if(url===env.FEISHU_WEBHOOK){webhooks++;return Response.json({code:0});}
+  const id=JSON.parse(JSON.parse(options.body).messages[1].content).articles[0].id;calls.set(id,(calls.get(id)||0)+1);
+  const content=id==='2'&&!repaired?'broken':JSON.stringify({items:[{id,eligible:true,ratings:{novelty:3,impact:3,evidence:2,utility:1},summary:'有效摘要'}]});
+  return Response.json({choices:[{finish_reason:'stop',message:{content}}]});
  };
- await service.send();
- const digest=await service.digest();assert.equal(digest.selectedCount,1);
- assert.equal(digest.rawOutput,undefined);assert.equal(digest.diagnostics,undefined);
- const generation=await service.storage.get('digestGeneration');
- assert.equal(generation.status,'assembled');assert.ok(generation.rawOutput);assert.equal(generation.diagnostics.skipped.length,1);
- assert.equal(calls.filter(c=>c.url===env.FEISHU_WEBHOOK).length,1);
+ await service.send();assert.equal((await service.storage.get('digest')).partial,true);assert.equal(webhooks,1);
+ repaired=true;const complete=await service.digest();assert.equal(complete.partial,false);assert.equal(complete.selectedCount,2);
+ assert.equal(calls.get('1'),1);assert.equal(calls.get('2'),3);
+ await service.send();assert.equal(webhooks,1);
 });
 test('unparseable JSON is recorded privately and never sent as empty news',async()=>{
- const {service}=fixture();const original=service.fetcher;
- let webhookCalls=0;
+ const {service}=fixture();const original=service.fetcher;let webhookCalls=0;
  service.fetcher=async(url,options)=>{
   if(url===env.FEISHU_WEBHOOK)webhookCalls++;
   if(url.includes('deepseek'))return Response.json({choices:[{finish_reason:'stop',message:{content:'{"items":[broken]}'}}]});
   return original(url,options);
  };
- await assert.rejects(service.send(),/JSON 无法解析/);
- assert.equal(webhookCalls,0);assert.equal(await service.storage.get('digest'),undefined);
- assert.equal(await service.storage.get('delivery'),undefined);
- const failure=await service.storage.get('digestGeneration');
- assert.equal(failure.status,'failed');assert.equal(failure.rawOutput,'{"items":[broken]}');
+ await assert.rejects(service.send(),/不能将处理失败/);
+ assert.equal(webhookCalls,0);assert.equal(await service.storage.get('digest'),undefined);assert.equal(await service.storage.get('delivery'),undefined);
+ const failure=await service.storage.get('digestGeneration');assert.equal(failure.status,'failed');assert.ok(failure.rawOutput.includes('broken'));
+ assert.equal(failure.diagnostics.items[0].status,'failed');assert.equal(failure.diagnostics.items[0].attempts,2);
 });
 
 test('RSS transient network failure is retried once',async()=>{

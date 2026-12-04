@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {assembleDigest} from '../src/digest.js';
 import {EMPTY_DIGEST} from '../src/core.js';
 import {buildCard,MAX_CARD_BYTES} from '../src/feishu.js';
-const articles=Array.from({length:15},(_,i)=>({title:`模型发布 ${i+1}`,link:`https://news.aibase.com/zh/news/${i+1}`,content:'原始全文',published:Date.now()}));
+const articles=Array.from({length:15},(_,i)=>({title:`模型发布 ${i+1}`,link:`https://news.aibase.com/zh/news/${i+1}`,content:`原始全文 ${i+1}`,published:Date.now()}));
 const item=(id,score=9,extra={})=>({id:String(id),eligible:true,score,summary:'有用的摘要。',event_id:`事件 ${id}`,...extra});
 const assemble=items=>assembleDigest(JSON.stringify({items}),articles);
 

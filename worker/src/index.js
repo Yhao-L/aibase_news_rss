@@ -1,7 +1,21 @@
 import template from './digest-prompt.txt';
 import {NewsService,route,json,errorResponse} from './service.js';
-import {dateKey,ServiceError} from './core.js';
+import {dateKey,ServiceError,complete,digestMessages} from './core.js';
+import {ArticleDecisionCache as DecisionStore} from './article-cache.js';
 export {FeedCollector} from './collector.js';
+
+export class ArticleDecisionCache extends DecisionStore {
+  constructor(ctx,env){super(ctx);this.env=env;}
+  async fetch(request){
+    if(new URL(request.url).pathname!=='/model')return super.fetch(request);
+    if(request.method!=='POST')return new Response(null,{status:405});
+    try{
+      const {template,article,now}=await request.json();
+      const rawOutput=await complete(this.env,digestMessages(template,[article],now),fetch,45000,{json:true,maxTokens:1200});
+      return json({rawOutput});
+    }catch(error){return json({message:error instanceof ServiceError?error.message:'单篇模型处理失败',retryable:error.retryable!==false,fatal:error.fatal===true},502);}
+  }
+}
 
 export class NewsCoordinator {
   constructor(ctx,env) {this.ctx=ctx;this.service=new NewsService(ctx.storage,env,template);}

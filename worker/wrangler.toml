@@ -29,6 +29,14 @@ class_name = "FeedCollector"
 tag = "v2"
 new_sqlite_classes = ["FeedCollector"]
 
+[[durable_objects.bindings]]
+name = "ARTICLE_CACHE"
+class_name = "ArticleDecisionCache"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["ArticleDecisionCache"]
+
 [observability]
 enabled = true
 

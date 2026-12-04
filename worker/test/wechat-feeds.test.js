@@ -78,15 +78,15 @@ test('cross-source duplicate events keep one original article link and source',(
  const result=assembleDigest(JSON.stringify({items:articles.map((a,i)=>({id:sourceId(a),eligible:true,score:9+i/10,summary:'模型的新能力',event_id:'同一模型发布'}))}),articles);
  assert.equal(result.diagnostics.selectedIds.length,1);assert.equal(result.diagnostics.selectedIds[0],sourceId(articles[1]));assert.ok(result.markdown.includes('来源：机器之心'));assert.ok(result.markdown.includes(canonicalArticleLink(wx)));
 });
-test('service sends all six sources to one model call and preserves delivery on source-set change',async()=>{
+test('service scores each of six sources independently and preserves delivery on source-set change',async()=>{
  const data=new Map(),storage={get:async k=>data.get(k),put:async(k,v)=>data.set(k,v)};let calls=0;
  data.set('digest',{date:'2026-12-04',sourceBuiltAt:new Date(now).toISOString(),markdown:'old'});const delivery={status:'sent'};data.set('delivery',delivery);
  const fetcher=async(url,options)=>{
    if(url===env.RSS_URL)return new Response(aibase);
-   if(url.includes('deepseek')){calls++;const input=JSON.parse(JSON.parse(options.body).messages[1].content);assert.equal(input.articles.length,6);assert.equal(new Set(input.articles.map(a=>a.source)).size,6);return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({items:input.articles.map(a=>({id:a.id,eligible:true,score:9,summary:'模型进展',event_id:a.id}))})}}]});}
-   const idx=WECHAT_SOURCES.findIndex(s=>s.url===url);assert.ok(idx>=0);return new Response(xml(row({link:wx.replace('idx=3',`idx=${idx+1}`)})));
+   if(url.includes('deepseek')){calls++;const input=JSON.parse(JSON.parse(options.body).messages[1].content);assert.equal(input.articles.length,1);return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({items:input.articles.map(a=>({id:a.id,eligible:true,score:9,ratings:{novelty:3,impact:3,evidence:2,utility:1},summary:'模型进展',event_id:a.id}))})}}]});}
+   const idx=WECHAT_SOURCES.findIndex(s=>s.url===url);assert.ok(idx>=0);return new Response(xml(row({link:wx.replace('idx=3',`idx=${idx+1}`),content:`独立正文 ${idx}`})));
  };
  const service=new NewsService(storage,env,readFileSync(new URL('../src/digest-prompt.txt',import.meta.url),'utf8'),fetcher,()=>now);
- const digest=await service.digest();assert.equal(calls,1);assert.equal(digest.articleCount,6);assert.equal(digest.sourceSet,'aibase24-wechat5-72-v1');assert.equal(data.get('digestGeneration').sources.length,6);
- await service.digest();assert.equal(calls,1);assert.equal(await service.send(),delivery);
+ const digest=await service.digest();assert.equal(calls,6);assert.equal(digest.articleCount,6);assert.equal(digest.sourceSet,'aibase24-wechat5-72-v1');assert.equal(data.get('digestGeneration').sources.length,6);
+ await service.digest();assert.equal(calls,6);assert.equal(await service.send(),delivery);
 });

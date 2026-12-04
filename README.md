@@ -27,7 +27,9 @@
 ## 代码与存储
 
 - `worker/src/collector.js`：Cloudflare 采集、全文提取、RSS 生成、进度与失败记录。
-- `worker/src/core.js`：RSS 校验、24 小时过滤、模型提示词和整批 JSON 调用。
+- `worker/src/core.js`：RSS 校验、24 小时过滤、模型接口和单篇 JSON 请求。
+- `worker/src/screening.js`：独立评分、固定维度求和、有限并发与重试、缓存复用和处理诊断。
+- `worker/src/article-cache.js`：跨日文章结果存储与7天过期清理；每篇模型调用由独立处理对象执行。
 - `worker/src/digest.js`：逐条过滤模型结果、关联 RSS 来源、事件去重、排序及日报组装。
 - `worker/src/service.js`：新闻对话、日报缓存、管理接口、限流和发送去重。
 - `worker/src/feishu.js`：飞书 Card JSON 2.0 转换与投递。
