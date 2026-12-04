@@ -1,5 +1,6 @@
-import {readFeed,complete,generateDigest,validateChat,chatMessages,dateKey,EMPTY_DIGEST,ServiceError} from './core.js';
+import {complete,generateDigest,validateChat,chatMessages,dateKey,EMPTY_DIGEST,ServiceError} from './core.js';
 import {sendCard} from './feishu.js';
+import {readNewsFeeds} from './wechat-feeds.js';
 
 export class NewsService {
   constructor(storage,env,template,fetcher=fetch,clock=Date.now) {
@@ -8,8 +9,8 @@ export class NewsService {
   async feed(requireCurrentDay=false) {
     const now=this.clock();
     // Daily generation must recheck collection success, never reuse the chat feed cache.
-    if(requireCurrentDay)return readFeed(this.env,this.fetcher,now,{requireCurrentDay:true});
-    if(!this.feedCache || now-this.feedCache.at>300000) this.feedCache={data:await readFeed(this.env,this.fetcher,now),at:now};
+    if(requireCurrentDay)return readNewsFeeds(this.env,this.fetcher,now,{requireCurrentDay:true});
+    if(!this.feedCache || now-this.feedCache.at>300000) this.feedCache={data:await readNewsFeeds(this.env,this.fetcher,now),at:now};
     return this.feedCache.data;
   }
   async digest() {
@@ -20,22 +21,23 @@ export class NewsService {
   async makeDigest() {
     const now=this.clock(), date=dateKey(now);
     const saved=await this.storage.get('digest');
+    const sourceSet=this.env.WECHAT_RSS_ENABLED==='true'?'aibase24-wechat5-72-v1':'aibase';
     const savedSourceTime=Date.parse(saved?.sourceBuiltAt);
-    if(saved?.date===date && Number.isFinite(savedSourceTime) && dateKey(savedSourceTime)===date)return saved;
+    if(saved?.date===date && (saved.sourceSet||'aibase')===sourceSet && Number.isFinite(savedSourceTime) && dateKey(savedSourceTime)===date)return saved;
     let generated={markdown:EMPTY_DIGEST,diagnostics:{format:'json-v1',inputCount:0,selectedIds:[],skipped:[],filtered:[],warnings:[],missingIds:[]}};
     let feed;
     try {
       feed=await this.feed(true);
       if(feed.articles.length)generated=await generateDigest(this.env,this.template,feed.articles,now,this.fetcher);
     } catch(error) {
-      await this.storage.put('digestGeneration',{at:new Date(this.clock()).toISOString(),status:'failed',message:error.message,diagnostics:error.diagnostics||null,rawOutput:error.rawOutput||null});
+      await this.storage.put('digestGeneration',{at:new Date(this.clock()).toISOString(),status:'failed',message:error.message,sources:error.sources||feed?.sources||null,diagnostics:error.diagnostics||null,rawOutput:error.rawOutput||null});
       throw error;
     }
     const {markdown,diagnostics,rawOutput}=generated;
     // Detailed model output is private: public digest responses only contain the assembled news.
-    await this.storage.put('digestGeneration',{at:new Date(this.clock()).toISOString(),status:'assembled',diagnostics,rawOutput:rawOutput||null});
+    await this.storage.put('digestGeneration',{at:new Date(this.clock()).toISOString(),status:'assembled',sources:feed.sources||null,diagnostics,rawOutput:rawOutput||null});
     console.log('digest_assembled',{inputCount:feed.articles.length,selectedCount:diagnostics.selectedIds.length,skippedCount:diagnostics.skipped.length,missingCount:diagnostics.missingIds.length});
-    const result={date,markdown,generatedAt:new Date(now).toISOString(),sourceBuiltAt:feed.builtAt,articleCount:feed.articles.length,selectedCount:diagnostics.selectedIds.length};
+    const result={date,markdown,generatedAt:new Date(now).toISOString(),sourceBuiltAt:feed.builtAt,sourceSet,articleCount:feed.articles.length,selectedCount:diagnostics.selectedIds.length};
     await this.storage.put('digest',result);
     return result;
   }

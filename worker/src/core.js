@@ -57,13 +57,13 @@ export async function readFeed(env, fetcher = fetch, now = Date.now(), {requireC
 }
 
 export function articleInput(articles) {
-  return JSON.stringify(articles.map(a => ({内容:a.content, 链接:a.link, 时间:beijingTime(a.published), 标题:a.title})));
+  return JSON.stringify(articles.map(a => ({内容:a.content, 链接:a.link, 时间:beijingTime(a.published), 标题:a.title, 来源:a.sourceName||'AIbase'})));
 }
 export function digestMessages(template, articles, now) {
   // Keep stable rules first for automatic prefix caching; changing news comes last.
   return [{role:'system',content:template}, {role:'user',content:JSON.stringify({
     current_time:beijingTime(now),
-    articles:articles.map(a=>({id:sourceId(a),title:a.title,published:beijingTime(a.published),content:a.content}))
+    articles:articles.map(a=>({id:sourceId(a),title:a.title,source:a.sourceName||'AIbase',window_hours:a.windowHours||24,published:beijingTime(a.published),content:a.content}))
   })}];
 }
 export async function complete(env, messages, fetcher = fetch, timeoutMs = 120000, options = {}) {
@@ -72,7 +72,7 @@ export async function complete(env, messages, fetcher = fetch, timeoutMs = 12000
   try {
     response = await fetcher('https://api.deepseek.com/chat/completions', {
       method:'POST', headers:{'Authorization':`Bearer ${env.DEEPSEEK_API_KEY}`, 'Content-Type':'application/json'},
-      body:JSON.stringify({model:'deepseek-flash', messages, stream:false, thinking:{type:'disabled'}, max_tokens:6000, ...(options.json ? {response_format:{type:'json_object'},temperature:0} : {})}),
+      body:JSON.stringify({model:'deepseek-flash', messages, stream:false, thinking:{type:'disabled'}, max_tokens:options.maxTokens||6000, ...(options.json ? {response_format:{type:'json_object'},temperature:0} : {})}),
       signal:AbortSignal.timeout(timeoutMs)
     });
   } catch { throw new ServiceError('模型连接超时或失败，请稍后重试'); }
@@ -95,7 +95,8 @@ export function chatMessages(history, message, feed, now) {
 }
 
 export async function generateDigest(env, template, articles, now, fetcher=fetch) {
-  const rawOutput=await complete(env,digestMessages(template,articles,now),fetcher,45000,{json:true});
+  const mixed=articles.some(a=>a.source?.startsWith('wechat-'));
+  const rawOutput=await complete(env,digestMessages(template,articles,now),fetcher,mixed?120000:45000,{json:true,maxTokens:mixed?16000:6000});
   try {
     return {...assembleDigest(rawOutput,articles),rawOutput};
   } catch(error) {

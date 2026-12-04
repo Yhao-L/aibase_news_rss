@@ -1,10 +1,11 @@
 // The model supplies decisions, never the final links or presentation.
 // Recovery accepts independently valid objects, never repairs malformed field values.
 import {buildCard,MAX_CARD_BYTES} from './feishu.js';
-export const sourceId = article => article.link.match(/\/news\/(\d+)$/)?.[1];
+import {sourceId,canonicalArticleLink} from './article-identity.js';
+export {sourceId} from './article-identity.js';
 const forbiddenTitle = /融资|投资|并购|战略合作|携手|伦理|监管|安全|风险|漏洞|提权|攻防|机器人|芯片|算力|GPU|自动驾驶|智能驾驶|车企|游戏陪伴|游戏陪玩|游戏搭子|体育|娱乐/i;
-const sourceLink = /^https:\/\/news\.aibase\.com\/(?:zh\/)?news\/\d+$/;
 const plain = value => value.replace(/\s+/gu,' ').trim();
+const publicationLabel=article=>Number.isFinite(article.published)?new Date(article.published+8*3600000).toISOString().slice(0,16).replace('T',' ')+' 北京时间':'';
 // Treat source titles and generated summaries as text, not arbitrary Markdown/HTML.
 const escapeText = value => value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/[\\`*_\[\]()!#|~]/g,'\\$&');
 function failure(message,diagnostics) {
@@ -37,7 +38,7 @@ export function assembleDigest(raw,articles) {
     if(diagnostics.parseErrors.includes(index))return skip('条目 JSON 语法错误');
     if(!item || typeof item!=='object' || Array.isArray(item))return skip('条目不是对象');
     const article=sources.get(id);
-    if(!article || !sourceLink.test(article.link) || typeof article.title!=='string' || !article.title.trim())return skip('未知新闻 ID 或原始来源无效');
+    if(!article || !canonicalArticleLink(article.link) || typeof article.title!=='string' || !article.title.trim())return skip('未知新闻 ID 或原始来源无效');
     if(decisions.has(id))return skip('重复新闻 ID');
     if(typeof item.eligible!=='boolean')return skip('eligible 必须为布尔值');
     const filtered=reason=>{decisions.add(id);diagnostics.filtered.push({id,reason});};
@@ -60,7 +61,7 @@ export function assembleDigest(raw,articles) {
   diagnostics.missingIds=[...sources.keys()].filter(id=>!decisions.has(id));
   candidates.sort((a,b)=>b.score-a.score || a.id.localeCompare(b.id));
   const events=new Set(),high=[],brief=[];
-  const render=items=>items.map(({article,summary,score})=>`**[${escapeText(plain(article.title))}](${article.link})**\n摘要：${escapeText(summary)}\n【推荐指数：${score.toFixed(1)}⭐】\n\n---`).join('\n\n');
+  const render=items=>items.map(({article,summary,score})=>`**[${escapeText(plain(article.title))}](${canonicalArticleLink(article.link)})**${article.sourceName?`\n来源：${escapeText(plain(article.sourceName))}${publicationLabel(article)?`｜发布于 ${publicationLabel(article)}`:''}`:''}\n摘要：${escapeText(summary)}\n【推荐指数：${score.toFixed(1)}⭐】\n\n---`).join('\n\n');
   const renderDigest=()=>`## **每日AI资讯**\n\n---\n\n#### **高优关注**\n\n${high.length?render(high):'今日无高优关注新闻\n\n---'}\n\n#### **要闻速览**\n\n${brief.length?render(brief):'今日无要闻速览\n\n---'}`;
   for(const item of candidates) {
     if(item.eventId && events.has(item.eventId)){diagnostics.filtered.push({id:item.id,reason:'重复事件'});continue;}
