@@ -59,6 +59,23 @@ test('missing article bodies fail and never publish an empty successful feed',as
  const c=setup({parser:async()=>{throw new Error('parse failure');}});await c.start();await finish(c);
  assert.equal((await c.storage.get('job')).status,'failed');assert.equal(await c.storage.get('published'),undefined);
 });
+test('an empty cached page is retried fresh at the same cursor across restart',async()=>{
+ const requests=[];
+ const fetcher=async(url,options)=>{requests.push({url,headers:options.headers});return new Response(url.endsWith('/zh/news')?'<a href="/zh/news/100">新闻</a>':url.includes('_rss_refresh=')?'article':'shell');};
+ const parser=async(html,id)=>{if(html==='shell'){const e=new Error('empty shell');e.code='ARTICLE_BODY_MISSING';throw e;}return article(id,id===100?now-1000:now-90000000);};
+ const c=setup({fetcher,parser});await c.start();await c.alarm();await c.alarm();
+ assert.equal((await c.storage.get('job')).cursor,100);
+ assert.equal((await c.storage.get('job')).count,0);
+ const resumed=setup({fetcher,parser,storage:c.storage});await resumed.alarm();
+ assert.match(requests.at(-1).url,/\/100\?_rss_refresh=/);assert.equal(requests.at(-1).headers['Cache-Control'],'no-cache');
+ assert.equal((await c.storage.get('job')).count,1);assert.equal((await c.storage.get('job')).cursor,99);
+ await finish(resumed);assert.equal((await c.storage.get('published')).articleCount,1);
+ const rows=await c.storage.list({prefix:'article:'});assert.equal([...rows.values()][0].link,'https://news.aibase.com/zh/news/100');
+});
+test('fresh retries remain bounded when the upstream only returns empty shells',async()=>{
+ const urls=[];const c=setup({fetcher:async url=>{urls.push(url);return new Response(url.endsWith('/zh/news')?'<a href="/zh/news/100">新闻</a>':'shell');},parser:async()=>{const e=new Error('empty shell');e.code='ARTICLE_BODY_MISSING';throw e;}});
+ await c.start();await finish(c);assert.equal((await c.storage.get('job')).status,'failed');assert.equal(urls.length,4);assert.notEqual(urls[2],urls[3]);assert.equal(await c.storage.get('published'),undefined);
+});
 test('readFeed uses internal Cloudflare binding without GitHub requests',async()=>{
  const env={FEEDS:{idFromName:n=>n,get:()=>({fetch:async()=>new Response(buildFeed([article(1)],now))})}};
  const feed=await readFeed(env,()=>{throw new Error('must not fetch GitHub');},now);assert.equal(feed.articles.length,1);
