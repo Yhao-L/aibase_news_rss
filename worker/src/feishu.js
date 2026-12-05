@@ -4,7 +4,7 @@ export function buildCard(markdown) {
   const md = String(markdown || '').replace(/\r\n?/g,'\n').replace(/([^\n])\n(-{3,})/g,'$1\n\n$2').trim();
   const lines = md.split('\n');
   const heading = lines[0]?.match(/^(#{1,2})\s+(.*)$/);
-  const title = heading ? heading[2].replace(/\*\*(.*?)\*\*/g,'$1').trim() : '每日AI资讯';
+  const title = heading ? heading[2].replace(/\*\*(.*?)\*\*/g,'$1').trim() : '每日AI咨询';
   let body = (heading ? lines.slice(1).join('\n') : md).trim();
   body = body.replace(/^#{1,6}\s+(.*)$/gm, (_,content) => {
     const clean = content.replace(/\*/g,'').trim();
@@ -21,7 +21,7 @@ export function buildCard(markdown) {
     else buffer = buffer ? `${buffer}\n\n${paragraph}` : paragraph;
   }
   if(buffer) parts.push(buffer);
-  return {schema:'2.0',config:{update_multi:true},header:{title:{tag:'plain_text',content:title||'每日AI资讯'},template:'blue'},body:{direction:'vertical',padding:'12px 12px 12px 12px',elements:(parts.length?parts:[' ']).map(content=>({tag:'markdown',content,text_align:'left'}))}};
+  return {schema:'2.0',config:{update_multi:true},header:{title:{tag:'plain_text',content:title||'每日AI咨询'},template:'blue'},body:{direction:'vertical',padding:'12px 12px 12px 12px',elements:(parts.length?parts:[' ']).map(content=>({tag:'markdown',content,text_align:'left'}))}};
 }
 export async function sendCard(env, md, fetcher=fetch) {
   if (!/^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[a-zA-Z0-9-]+$/.test(env.FEISHU_WEBHOOK || '')) throw new Error('飞书 webhook 尚未配置');

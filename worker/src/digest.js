@@ -68,7 +68,7 @@ export function assembleDigest(raw,articles) {
   candidates.sort((a,b)=>b.score-a.score || (b.article.published||0)-(a.article.published||0) || a.id.localeCompare(b.id));
   const events=new Set(),bodies=new Set(),links=new Set(),high=[],brief=[];
   const render=items=>items.map(({article,summary,score})=>`**[${escapeText(plain(article.title))}](${canonicalArticleLink(article.link)})**${article.sourceName?`\n来源：${escapeText(plain(article.sourceName))}${publicationLabel(article)?`｜发布于 ${publicationLabel(article)}`:''}`:''}\n摘要：${escapeText(summary)}\n【推荐指数：${score.toFixed(1)}⭐】\n\n---`).join('\n\n');
-  const renderDigest=()=>`## **每日AI资讯**\n\n---\n\n#### **高优关注**\n\n${high.length?render(high):'今日无高优关注新闻\n\n---'}\n\n#### **要闻速览**\n\n${brief.length?render(brief):'今日无要闻速览\n\n---'}`;
+  const renderDigest=()=>`## **每日AI咨询**\n\n---\n\n#### **高优关注**\n\n${high.length?render(high):'今日无高优关注新闻\n\n---'}\n\n#### **要闻速览**\n\n${brief.length?render(brief):'今日无要闻速览\n\n---'}`;
   for(const item of candidates) {
     const body=typeof item.article.content==='string'?item.article.content.normalize('NFKC').replace(/\s+/gu,' ').trim():'';
     const link=canonicalArticleLink(item.article.link);

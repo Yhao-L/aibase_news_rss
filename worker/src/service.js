@@ -107,7 +107,9 @@ export class NewsService {
     const attempt={date:digest.date,status:'sending',attemptedAt:new Date(this.clock()).toISOString()};
     await this.storage.put('delivery',attempt);
     try {
-      await sendCard(this.env,digest.markdown,this.fetcher);
+      // Fix the daily title even when reusing a digest cached by an older release.
+      const markdown=digest.markdown.replace(/^##[^\n]*/,'## **每日AI咨询**');
+      await sendCard(this.env,markdown,this.fetcher);
       const result={...attempt,status:'sent'};await this.storage.put('delivery',result);return result;
     } catch {
       await this.storage.put('delivery',{...attempt,status:'unknown'});
