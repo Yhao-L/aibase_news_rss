@@ -7,7 +7,7 @@ export class ServiceError extends Error {
 }
 export const dateKey = (now = Date.now()) => new Date(now + 8 * 3600000).toISOString().slice(0, 10);
 export const beijingTime = (now = Date.now()) => new Date(now + 8 * 3600000).toISOString().replace('T', ' ').slice(0, 19) + ' 北京时间';
-export const EMPTY_DIGEST = '## **每日AI咨询**\n\n---\n\n#### **高优关注**\n\n今日无高优关注新闻\n\n---\n\n#### **要闻速览**\n\n今日无要闻速览\n\n---';
+export const EMPTY_DIGEST = '## **每日AI资讯**\n\n---\n\n#### **高优关注**\n\n今日无高优关注新闻\n\n---\n\n#### **要闻速览**\n\n今日无要闻速览\n\n---';
 
 export function parseFeed(xml, now = Date.now()) {
   if (xml.length > 2000000 || /<!DOCTYPE|<!ENTITY/i.test(xml) || XMLValidator.validate(xml) !== true) throw new ServiceError('RSS 格式异常');

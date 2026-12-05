@@ -108,7 +108,7 @@ export class NewsService {
     await this.storage.put('delivery',attempt);
     try {
       // Fix the daily title even when reusing a digest cached by an older release.
-      const markdown=digest.markdown.replace(/^##[^\n]*/,'## **每日AI咨询**');
+      const markdown=digest.markdown.replace(/^##[^\n]*/,'## **每日AI资讯**');
       await sendCard(this.env,markdown,this.fetcher);
       const result={...attempt,status:'sent'};await this.storage.put('delivery',result);return result;
     } catch {
