@@ -54,10 +54,10 @@ test('rendered text cannot inject arbitrary Markdown links or HTML',()=>{
  assert.ok(!markdown.includes('\n#### 高优关注'));
  assert.ok(markdown.includes('\\[点击\\]\\(https://evil.example\\)'));
 });
-test('known forbidden topic is removed individually',()=>{
+test('content decisions replace blanket industry keyword bans',()=>{
  const source=[{...articles[0],title:'芯片发布'},{...articles[1],title:'模型在游戏开发评测中进步'},{...articles[2],title:'首款AI游戏陪伴Agent开启内测'},{...articles[3],title:'迪士尼携手Adobe开发专属AI模型'}];
- const result=assembleDigest(JSON.stringify({items:[item(1,10),item(2,9),item(3,9.9),item(4,9.9)]}),source);
- assert.deepEqual(result.diagnostics.selectedIds,['2']);
+ const result=assembleDigest(JSON.stringify({items:[item(1,10,{eligible:false}),item(2,9),item(3,9.9,{eligible:false}),item(4,9.9)]}),source);
+ assert.deepEqual(result.diagnostics.selectedIds,['4','2']);
 });
 test('genuinely empty selection differs from malformed or missing decisions',()=>{
  assert.equal(assembleDigest('{"items":[{"id":"1","eligible":false}]}',[articles[0]]).markdown,EMPTY_DIGEST);

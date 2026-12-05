@@ -71,6 +71,32 @@ export class NewsService {
     this.sendPending=this.deliver();
     try{return await this.sendPending;}finally{this.sendPending=null;}
   }
+  async sendUpdate() {
+    if(this.updatePending)return this.updatePending;
+    this.updatePending=this.deliverUpdate();
+    try{return await this.updatePending;}finally{this.updatePending=null;}
+  }
+  async deliverUpdate() {
+    // Explicit admin-only supplement: never clear or bypass the daily receipt.
+    // A stable policy/source key makes retries safe even if a partial digest improves.
+    const key=`delivery-update:${await rulesFingerprint(this.template)}:${this.env.WECHAT_RSS_ENABLED==='true'?'mixed':'aibase'}`;
+    const prior=await this.storage.get(key);
+    if(prior?.status==='sent')return prior;
+    if(prior && ['sending','unknown'].includes(prior.status))throw new ServiceError('补充版上次发送结果待确认，请先核对飞书群，避免重复推送',409);
+    if(!this.env.FEISHU_WEBHOOK)throw new ServiceError('尚未配置飞书 webhook',503);
+    const digest=await this.digest();
+    const attempt={date:digest.date,variant:'AI产品经理补充版',rules:digest.rules,status:'sending',attemptedAt:new Date(this.clock()).toISOString(),selectedCount:digest.selectedCount};
+    const save=async value=>{await this.storage.put(key,value);await this.storage.put('lastUpdateDelivery',value);};
+    await save(attempt);
+    try{
+      const markdown=digest.markdown.replace(/^##[^\n]*/,`## **每日AI资讯｜AI产品经理补充版｜${digest.date}**`);
+      await sendCard(this.env,markdown,this.fetcher);
+      const result={...attempt,status:'sent'};await save(result);return result;
+    }catch{
+      await save({...attempt,status:'unknown'});
+      throw new ServiceError('补充版飞书发送未确认，请核对群消息和后台状态');
+    }
+  }
   async deliver() {
     const prior=await this.storage.get('delivery');
     if(prior?.status==='sent')return prior;
@@ -110,7 +136,7 @@ export async function route(request,env,now=Date.now()) {
     try{return reply(await env.FEEDS.get(env.FEEDS.idFromName('aibase')).fetch(`https://internal${collectorPath}`,{method:request.method}));}
     catch{return reply(json({message:'采集服务暂时不可用'},503));}
   }
-  const routes={'POST /api/chat':'/chat','GET /api/digests/today':'/digest','POST /api/admin/preview':'/preview','POST /api/admin/send':'/send','GET /api/admin/status':'/status'};
+  const routes={'POST /api/chat':'/chat','GET /api/digests/today':'/digest','POST /api/admin/preview':'/preview','POST /api/admin/send':'/send','POST /api/admin/send-update':'/send-update','GET /api/admin/status':'/status'};
   const path=routes[`${request.method} ${url.pathname}`];
   if(!path)return reply(json({message:'接口不存在'},404));
   try {

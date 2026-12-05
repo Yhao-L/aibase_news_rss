@@ -3,7 +3,6 @@
 import {buildCard,MAX_CARD_BYTES} from './feishu.js';
 import {sourceId,canonicalArticleLink} from './article-identity.js';
 export {sourceId} from './article-identity.js';
-const forbiddenTitle = /融资|投资|并购|战略合作|携手|伦理|监管|安全|风险|漏洞|提权|攻防|机器人|芯片|算力|GPU|自动驾驶|智能驾驶|车企|游戏陪伴|游戏陪玩|游戏搭子|体育|娱乐/i;
 const plain = value => value.replace(/\s+/gu,' ').trim();
 const publicationLabel=article=>Number.isFinite(article.published)?new Date(article.published+8*3600000).toISOString().slice(0,16).replace('T',' ')+' 北京时间':'';
 // Treat source titles and generated summaries as text, not arbitrary Markdown/HTML.
@@ -51,7 +50,6 @@ export function assembleDigest(raw,articles) {
     if(typeof item.eligible!=='boolean')return skip('eligible 必须为布尔值');
     const filtered=reason=>{decisions.add(id);diagnostics.filtered.push({id,reason});};
     if(!item.eligible)return filtered('模型排除');
-    if(forbiddenTitle.test(article.title))return filtered('原始标题命中禁止题材');
     if(typeof item.score!=='number' || !Number.isFinite(item.score) || item.score<0 || item.score>10)return skip('评分不是 0–10 范围的数字');
     // Never promote an item across the 8.5 or 9.5 threshold by rounding up.
     const score=Math.floor(item.score*10+1e-8)/10;

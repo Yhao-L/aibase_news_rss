@@ -5,6 +5,7 @@ workers_dev = true
 
 [vars]
 RSS_SOURCE = "cloudflare"
+WECHAT_RSS_ENABLED = "true"
 RSS_URL = "https://ai-news-service.sky1342866713.workers.dev/feed.xml"
 DEEPSEEK_MODEL = "deepseek-flash"
 ALLOWED_ORIGINS = "https://yhao-l.github.io,http://localhost:3000"

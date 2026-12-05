@@ -52,7 +52,7 @@ test('invalid dimensions are retried, low score needs no summary, auth errors st
 test('product rubric accepts utility up to two, recalculates totals and rejects old novelty ceiling',async()=>{
  const result=await run({articles:[articles[0]],call:async a=>output(a,{ratings:{novelty:2.5,impact:3,evidence:2,utility:2},score:8})});
  assert.ok(result.markdown.includes('9.5⭐'));assert.equal(result.diagnostics.selectedIds.length,1);
- assert.equal(result.diagnostics.strategy,'independent-v2-product');
+ assert.equal(result.diagnostics.strategy,'independent-v3-pm');
  await assert.rejects(run({articles:[articles[0]],call:async a=>output(a,{ratings:{novelty:4,impact:3,evidence:2,utility:1}})}));
 });
 test('identical bodies need only one model call and render once without event grouping',async()=>{

@@ -1,7 +1,7 @@
 import {assembleDigest,sourceId} from './digest.js';
 import {CACHE_TTL_MS} from './article-cache.js';
 
-export const SCREENING_VERSION='independent-v2-product';
+export const SCREENING_VERSION='independent-v3-pm';
 const normalizedBody=article=>article.content.normalize('NFKC').replace(/\s+/gu,' ').trim();
 export async function fingerprint(value){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));

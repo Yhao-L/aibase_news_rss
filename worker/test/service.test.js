@@ -44,6 +44,20 @@ test('concurrent and repeated delivery sends only one webhook',async()=>{
   const sent=calls.filter(c=>c.url===env.FEISHU_WEBHOOK);assert.equal(sent.length,1);
   const body=JSON.parse(sent[0].options.body);assert.equal(body.msg_type,'interactive');assert.equal(body.card.schema,'2.0');
 });
+test('explicit supplement preserves daily delivery and deduplicates concurrent retries',async()=>{
+ const {service,calls}=fixture();await service.send();const original=await service.storage.get('delivery');
+ const [a,b]=await Promise.all([service.sendUpdate(),service.sendUpdate()]);assert.deepEqual(a,b);assert.equal(a.status,'sent');
+ await service.sendUpdate();await service.send();
+ assert.deepEqual(await service.storage.get('delivery'),original);
+ const sent=calls.filter(c=>c.url===env.FEISHU_WEBHOOK);assert.equal(sent.length,2);
+ assert.match(JSON.parse(sent[1].options.body).card.header.title.content,/AI产品经理补充版/);
+ assert.deepEqual(await service.storage.get('lastUpdateDelivery'),a);
+});
+test('uncertain supplement is not sent again and does not affect daily receipt',async()=>{
+ const {service}=fixture();await service.send();const prior=await service.storage.get('delivery');
+ service.fetcher=async()=>{throw Error('timeout');};await assert.rejects(service.sendUpdate(),/未确认/);
+ await assert.rejects(service.sendUpdate(),/待确认/);assert.deepEqual(await service.storage.get('delivery'),prior);
+});
 test('uncertain delivery persists across restart and is not retried',async()=>{
   const {service}=fixture();await service.digest();service.fetcher=async()=>{throw new Error('network timeout');};
   await assert.rejects(service.send(),/未确认/);
@@ -104,6 +118,7 @@ test('Feishu application errors are not successes',async()=>{
 test('public routes protect admin, enforce CORS, and bound request body',async()=>{
   const settings={ALLOWED_ORIGINS:'https://yhao-l.github.io',ADMIN_TOKEN:'test'};
   assert.equal((await route(new Request('https://app/api/admin/send',{method:'POST'}),settings,now)).status,401);
+  assert.equal((await route(new Request('https://app/api/admin/send-update',{method:'POST'}),settings,now)).status,401);
   assert.equal((await route(new Request('https://app/api/chat',{method:'POST',headers:{Origin:'https://evil.example'}}),settings,now)).status,403);
   assert.equal((await route(new Request('https://app/api/chat',{method:'POST',body:'x'.repeat(40001)}),settings,now)).status,413);
   const preflight=await route(new Request('https://app/api/chat',{method:'OPTIONS',headers:{Origin:'https://yhao-l.github.io'}}),settings,now);

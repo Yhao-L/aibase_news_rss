@@ -1,6 +1,6 @@
 # AIbase News RSS 与 AI 新闻服务
 
-从 [AIbase](https://news.aibase.com/zh/news) 采集近 24 小时的中文 AI 新闻全文，生成 RSS，并通过 DeepSeek 提供网页新闻对话与飞书日报。
+从 [AIbase](https://news.aibase.com/zh/news) 采集近 24 小时的中文 AI 新闻全文，生成 RSS，并结合五个公众号，通过 DeepSeek 提供网页新闻对话与面向AI产品经理的飞书日报。筛选覆盖新产品、落地案例、技术进展和有依据的行业观点，排除泛科技及噱头娱乐内容。
 
 **运行平台：Cloudflare Workers。GitHub 用于保存源码与运行测试，日常采集和推送不再依赖 GitHub Actions。**
 
