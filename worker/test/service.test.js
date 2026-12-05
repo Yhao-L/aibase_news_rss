@@ -21,7 +21,7 @@ function fixture(overrides={}) {
   const fetcher=async(url,options)=>{
     calls.push({url,options});
     if(url===env.RSS_URL)return new Response(feed);
-    if(url.includes('deepseek'))return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.parse(options.body).response_format ? JSON.stringify({items:[{id:'1',eligible:true,score:9.8,ratings:{novelty:4,impact:3,evidence:2,utility:1},summary:'研究团队发布新模型，改善推理效率。',event_id:'模型更新'}]}) : markdown}}]});
+    if(url.includes('deepseek'))return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.parse(options.body).response_format ? JSON.stringify({items:[{id:'1',eligible:true,score:9.8,ratings:{novelty:3,impact:3,evidence:2,utility:2},summary:'研究团队发布新模型，改善推理效率。',event_id:'模型更新'}]}) : markdown}}]});
     return Response.json({code:0});
   };
   return {calls,service:new NewsService(new Storage(),env,readFileSync(new URL('../src/digest-prompt.txt',import.meta.url),'utf8'),overrides.fetcher||fetcher,()=>now)};
@@ -114,7 +114,7 @@ test('invalid single decision retries only that article',async()=>{
  let count=0;
  const fetcher=async(url,options)=>{
    count++;assert.deepEqual(JSON.parse(options.body).response_format,{type:'json_object'});
-   const item=count===1?{id:'wrong',eligible:false}:{id:'1',eligible:true,ratings:{novelty:4,impact:3,evidence:2,utility:1},summary:'可用新闻'};
+   const item=count===1?{id:'wrong',eligible:false}:{id:'1',eligible:true,ratings:{novelty:3,impact:3,evidence:2,utility:2},summary:'可用新闻'};
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({items:[item]})}}]});
  };
  const generated=await generateDigest(env,'JSON rules',[{title:'模型更新',link,content:text,published:now}],now,fetcher,{sleep:async()=>{}});

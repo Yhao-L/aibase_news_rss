@@ -49,6 +49,12 @@ test('invalid dimensions are retried, low score needs no summary, auth errors st
  const isolated=await run({call:async a=>{if(a===articles[0])throw Object.assign(new Error('bad request'),{retryable:false});return output(a);}});
  assert.equal(isolated.diagnostics.selectedIds.length,4);assert.equal(isolated.diagnostics.items.find(i=>i.id==='1').attempts,1);
 });
+test('product rubric accepts utility up to two, recalculates totals and rejects old novelty ceiling',async()=>{
+ const result=await run({articles:[articles[0]],call:async a=>output(a,{ratings:{novelty:2.5,impact:3,evidence:2,utility:2},score:8})});
+ assert.ok(result.markdown.includes('9.5⭐'));assert.equal(result.diagnostics.selectedIds.length,1);
+ assert.equal(result.diagnostics.strategy,'independent-v2-product');
+ await assert.rejects(run({articles:[articles[0]],call:async a=>output(a,{ratings:{novelty:4,impact:3,evidence:2,utility:1}})}));
+});
 test('identical bodies need only one model call and render once without event grouping',async()=>{
  let calls=0;const duplicate={...articles[1],content:articles[0].content};
  const result=await run({articles:[articles[0],duplicate],call:async a=>{calls++;return output(a,{event:undefined});}});

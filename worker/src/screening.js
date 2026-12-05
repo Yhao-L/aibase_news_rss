@@ -1,7 +1,7 @@
 import {assembleDigest,sourceId} from './digest.js';
 import {CACHE_TTL_MS} from './article-cache.js';
 
-export const SCREENING_VERSION='independent-v1';
+export const SCREENING_VERSION='independent-v2-product';
 const normalizedBody=article=>article.content.normalize('NFKC').replace(/\s+/gu,' ').trim();
 export async function fingerprint(value){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));
@@ -16,7 +16,7 @@ function validateDecision(raw,article){
   // Independently generated free-text event IDs are not reliable cross-call keys.
   delete item.event_id;
   if(item.eligible){
-    const limits={novelty:4,impact:3,evidence:2,utility:1};
+    const limits={novelty:3,impact:3,evidence:2,utility:2};
     if(!item.ratings || Object.entries(limits).some(([key,max])=>typeof item.ratings[key]!=='number' || !Number.isFinite(item.ratings[key]) || item.ratings[key]<0 || item.ratings[key]>max || !Number.isInteger(item.ratings[key]*2)))throw new Error('评分维度缺失或超出固定范围');
     item.score=Math.round(Object.keys(limits).reduce((sum,key)=>sum+item.ratings[key],0)*10)/10;
   }
